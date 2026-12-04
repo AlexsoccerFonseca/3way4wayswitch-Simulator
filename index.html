@@ -798,6 +798,41 @@ function loadPreset() {
 
   evaluateAndRender();
 }
+ svg.addEventListener('touchstart', (e) => {
+  if (e.touches.length !== 1) return;
+  const touch = e.touches[0];
+  touch.target.dispatchEvent(new MouseEvent('mousedown', {
+    bubbles: true,
+    cancelable: true,
+    clientX: touch.clientX,
+    clientY: touch.clientY
+  }));
+}, { passive: false });
+
+window.addEventListener('touchmove', (e) => {
+  if (e.touches.length !== 1) return;
+  e.preventDefault();
+  const touch = e.touches[0];
+  window.dispatchEvent(new MouseEvent('mousemove', {
+    bubbles: true,
+    cancelable: true,
+    clientX: touch.clientX,
+    clientY: touch.clientY
+  }));
+}, { passive: false });
+
+window.addEventListener('touchend', (e) => {
+  const touch = e.changedTouches[0];
+  if (!touch) return;
+  const target = document.elementFromPoint(touch.clientX, touch.clientY) || window;
+  target.dispatchEvent(new MouseEvent('mouseup', {
+    bubbles: true,
+    cancelable: true,
+    clientX: touch.clientX,
+    clientY: touch.clientY
+  }));
+});
+
 </script>
 
 
