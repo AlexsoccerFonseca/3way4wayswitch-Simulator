@@ -798,9 +798,12 @@ function loadPreset() {
 
   evaluateAndRender();
 }
- svg.addEventListener('touchstart', (e) => {
+ let touchStartPos = null;
+
+svg.addEventListener('touchstart', (e) => {
   if (e.touches.length !== 1) return;
   const touch = e.touches[0];
+  touchStartPos = { x: touch.clientX, y: touch.clientY };
   touch.target.dispatchEvent(new MouseEvent('mousedown', {
     bubbles: true,
     cancelable: true,
@@ -831,7 +834,20 @@ window.addEventListener('touchend', (e) => {
     clientX: touch.clientX,
     clientY: touch.clientY
   }));
+  if (touchStartPos) {
+    const dist = Math.hypot(touch.clientX - touchStartPos.x, touch.clientY - touchStartPos.y);
+    if (dist < 10 && target.dispatchEvent) {
+      target.dispatchEvent(new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        clientX: touch.clientX,
+        clientY: touch.clientY
+      }));
+    }
+    touchStartPos = null;
+  }
 });
+
 
 </script>
 
