@@ -1,0 +1,804 @@
+<html lang="en"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3-Way &amp; 4-Way Residential Wiring Simulator</title>
+<style>
+  * { box-sizing: border-box; user-select: none; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #12161f;
+    color: #e2e8f0;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+  header {
+    background: #1e2533;
+    padding: 10px 16px;
+    border-bottom: 1px solid #334155;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  button {
+    background: #2d3748;
+    color: #f8fafc;
+    border: 1px solid #475569;
+    padding: 7px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button:hover { background: #3b485e; border-color: #64748b; }
+  button.primary { background: #2563eb; border-color: #3b82f6; }
+  button.primary:hover { background: #1d4ed8; }
+  button.danger { background: #991b1b; border-color: #dc2626; }
+  button.danger:hover { background: #7f1d1d; }
+  select {
+    background: #1e293b;
+    color: #f8fafc;
+    border: 1px solid #475569;
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  #status-bar {
+    background: #0f172a;
+    padding: 7px 16px;
+    font-size: 13px;
+    border-bottom: 1px solid #1e293b;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .status-msg { color: #38bdf8; font-weight: 500; }
+  .status-trip { color: #f87171; font-weight: 700; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: #94a3b8; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  #canvas-wrap {
+    position: relative;
+    flex: 1;
+    background-image:
+      linear-gradient(to right, #1b2230 1px, transparent 1px),
+      linear-gradient(to bottom, #1b2230 1px, transparent 1px);
+    background-size: 24px 24px;
+    overflow: hidden;
+  }
+  svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .comp-body {
+    fill: #1e293b;
+    stroke: #475569;
+    stroke-width: 2;
+    cursor: grab;
+  }
+  .comp-body:active { cursor: grabbing; }
+  .comp-title {
+    fill: #f1f5f9;
+    font-size: 12px;
+    font-weight: 700;
+    pointer-events: none;
+  }
+  .pin-label {
+    fill: #94a3b8;
+    font-size: 10px;
+    font-weight: 600;
+    pointer-events: none;
+  }
+  .pin {
+    cursor: crosshair;
+    stroke: #0f172a;
+    stroke-width: 2;
+  }
+  .pin-selected {
+    stroke: #38bdf8 !important;
+    stroke-width: 3.5 !important;
+  }
+  .wire-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 16;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="toolbar">
+    <button onclick="addComponent('breaker')">+ Breaker</button>
+    <button onclick="addComponent('switch3')">+ 3-Way Switch</button>
+    <button onclick="addComponent('switch4')">+ 4-Way Switch</button>
+    <button onclick="addComponent('light')">+ Light Fixture</button>
+    <button onclick="addComponent('wirenut')">+ Wire Nut</button>
+    <span style="color:#475569">|</span>
+    <label style="font-size:12px;color:#cbd5e1;">Wire Color:</label>
+    <select id="wire-color">
+      <option value="auto">Auto (Match Terminal)</option>
+      <option value="hot">Hot (High-Contrast Orange/Red)</option>
+      <option value="neutral">Neutral (White)</option>
+      <option value="ground">Ground (Green)</option>
+      <option value="traveler1">Traveler 1 (Red)</option>
+      <option value="traveler2">Traveler 2 (Yellow/Black)</option>
+    </select>
+  </div>
+  <div class="toolbar">
+    <button class="primary" onclick="loadPreset()">Load 3-Way + 4-Way Example</button>
+    <button class="danger" onclick="clearAll()">Clear Canvas</button>
+  </div>
+</header>
+
+<div id="status-bar">
+  <div id="status-text" class="status-msg">Ready: Click any terminal pin to connect wires, click switches/breaker to toggle, or click a wire to remove it.</div>
+  <div class="legend">
+    <span><i class="dot" style="background:#ff4d00"></i>Live Hot (120V)</span>
+    <span><i class="dot" style="background:#f8fafc"></i>Neutral</span>
+    <span><i class="dot" style="background:#22c55e"></i>Ground</span>
+    <span><i class="dot" style="background:#eab308"></i>Traveler</span>
+  </div>
+</div>
+
+<div id="canvas-wrap">
+  <svg id="svg">
+    <defs>
+      <filter id="hot-glow" x="-30%" y="-30%" width="160%" height="160%">
+        <feGaussianBlur stdDeviation="3.5" result="blur"></feGaussianBlur>
+        <feMerge>
+          <feMergeNode in="blur"></feMergeNode>
+          <feMergeNode in="SourceGraphic"></feMergeNode>
+        </feMerge>
+      </filter>
+    </defs>
+    <g id="layer-wires"><path d="M 282 327 C 570.9000000000001 327, 635.0999999999999 186, 924 186" fill="none" stroke="#090d16" stroke-width="7.5" stroke-linecap="round"></path><path d="M 282 327 C 570.9000000000001 327, 635.0999999999999 186, 924 186" fill="none" stroke="#f1f5f9" stroke-width="4" stroke-linecap="round"></path><path d="M 282 327 C 570.9000000000001 327, 635.0999999999999 186, 924 186" class="wire-hit"></path><path d="M 282 362 C 437.70000000000005 362, 472.29999999999995 343, 628 343" fill="none" stroke="#090d16" stroke-width="7.5" stroke-linecap="round"></path><path d="M 282 362 C 437.70000000000005 362, 472.29999999999995 343, 628 343" fill="none" stroke="#22c55e" stroke-width="4" stroke-linecap="round"></path><path d="M 282 362 C 437.70000000000005 362, 472.29999999999995 343, 628 343" class="wire-hit"></path><path d="M 460 639 C 535.6 639, 552.4 343, 628 343" fill="none" stroke="#090d16" stroke-width="7.5" stroke-linecap="round"></path><path d="M 460 639 C 535.6 639, 552.4 343, 628 343" fill="none" stroke="#22c55e" stroke-width="4" stroke-linecap="round"></path><path d="M 460 639 C 535.6 639, 552.4 343, 628 343" class="wire-hit"></path><path d="M 718 490 C 677.5 490, 668.5 343, 628 343" fill="none" stroke="#090d16" stroke-width="7.5" stroke-linecap="round"></path><path d="M 718 490 C 677.5 490, 668.5 343, 628 343" fill="none" stroke="#22c55e" stroke-width="4" stroke-linecap="round"></path><path d="M 718 490 C 677.5 490, 668.5 343, 628 343" class="wire-hit"></path><path d="M 460 579 C 379.9 579, 362.1 292, 282 292" fill="none" stroke="#090d16" stroke-width="10" stroke-linecap="round"></path><path d="M 460 579 C 379.9 579, 362.1 292, 282 292" fill="none" stroke="#ff4d00" stroke-width="6.5" stroke-linecap="round" filter="url(#hot-glow)"></path><path d="M 460 579 C 379.9 579, 362.1 292, 282 292" class="wire-hit"></path><path d="M 924 221 C 790.8 221, 761.2 343, 628 343" fill="none" stroke="#090d16" stroke-width="7.5" stroke-linecap="round"></path><path d="M 924 221 C 790.8 221, 761.2 343, 628 343" fill="none" stroke="#22c55e" stroke-width="4" stroke-linecap="round"></path><path d="M 924 221 C 790.8 221, 761.2 343, 628 343" class="wire-hit"></path><path d="M 718 430 C 810.7 430, 831.3 151, 924 151" fill="none" stroke="#090d16" stroke-width="10" stroke-linecap="round"></path><path d="M 718 430 C 810.7 430, 831.3 151, 924 151" fill="none" stroke="#ff4d00" stroke-width="6.5" stroke-linecap="round" filter="url(#hot-glow)"></path><path d="M 718 430 C 810.7 430, 831.3 151, 924 151" class="wire-hit"></path><path d="M 605 574 C 721.1 574, 746.9 425, 863 425" fill="none" stroke="#090d16" stroke-width="7.5" stroke-linecap="round"></path><path d="M 605 574 C 721.1 574, 746.9 425, 863 425" fill="none" stroke="#ef4444" stroke-width="4" stroke-linecap="round"></path><path d="M 605 574 C 721.1 574, 746.9 425, 863 425" class="wire-hit"></path><path d="M 605 629 C 721.1 629, 746.9 480, 863 480" fill="none" stroke="#090d16" stroke-width="10" stroke-linecap="round"></path><path d="M 605 629 C 721.1 629, 746.9 480, 863 480" fill="none" stroke="#ff4d00" stroke-width="6.5" stroke-linecap="round" filter="url(#hot-glow)"></path><path d="M 605 629 C 721.1 629, 746.9 480, 863 480" class="wire-hit"></path></g>
+    <g id="layer-preview"></g>
+    <g id="layer-comps"><g transform="translate(152, 247)"><rect width="130" height="135" rx="8" class="comp-body"></rect><text x="10" y="20" class="comp-title">120V BREAKER</text><text x="114" y="19" fill="#64748b" font-size="12" font-weight="bold" cursor="pointer" data-interactive="true">✕</text><rect x="16" y="45" width="44" height="64" rx="6" fill="#16a34a" cursor="pointer" data-interactive="true"></rect><text x="38" y="82" text-anchor="middle" fill="#fff" font-size="11" font-weight="bold" pointer-events="none">ON</text><text class="pin-label" x="118" y="49" text-anchor="end">HOT (120V)</text><circle cx="130" cy="45" r="7" fill="#ff4d00" class="pin"></circle><text class="pin-label" x="118" y="84" text-anchor="end">NEUTRAL</text><circle cx="130" cy="80" r="7" fill="#f8fafc" class="pin"></circle><text class="pin-label" x="118" y="119" text-anchor="end">GROUND</text><circle cx="130" cy="115" r="7" fill="#22c55e" class="pin"></circle></g><g transform="translate(718, 375)"><rect width="145" height="145" rx="8" class="comp-body"></rect><text x="10" y="20" class="comp-title">3-WAY SWITCH</text><text x="129" y="19" fill="#64748b" font-size="12" font-weight="bold" cursor="pointer" data-interactive="true">✕</text><line x1="12" y1="55" x2="133" y2="105" stroke="#38bdf8" stroke-width="3" stroke-dasharray="4,3" pointer-events="none"></line><rect x="54" y="62" width="36" height="36" rx="6" fill="#334155" stroke="#38bdf8" cursor="pointer" data-interactive="true"></rect><text x="72" y="84" text-anchor="middle" fill="#f8fafc" font-size="10" font-weight="bold" pointer-events="none">FLIP</text><text class="pin-label" x="12" y="59">COMMON</text><circle cx="0" cy="55" r="7" fill="#1e293b" class="pin"></circle><text class="pin-label" x="12" y="119">GND</text><circle cx="0" cy="115" r="7" fill="#22c55e" class="pin"></circle><text class="pin-label" x="133" y="54" text-anchor="end">TRAV 1</text><circle cx="145" cy="50" r="7" fill="#eab308" class="pin"></circle><text class="pin-label" x="133" y="109" text-anchor="end">TRAV 2</text><circle cx="145" cy="105" r="7" fill="#eab308" class="pin"></circle></g><g transform="translate(460, 524)"><rect width="145" height="145" rx="8" class="comp-body"></rect><text x="10" y="20" class="comp-title">3-WAY SWITCH</text><text x="129" y="19" fill="#64748b" font-size="12" font-weight="bold" cursor="pointer" data-interactive="true">✕</text><line x1="12" y1="55" x2="133" y2="105" stroke="#38bdf8" stroke-width="3" stroke-dasharray="4,3" pointer-events="none"></line><rect x="54" y="62" width="36" height="36" rx="6" fill="#334155" stroke="#38bdf8" cursor="pointer" data-interactive="true"></rect><text x="72" y="84" text-anchor="middle" fill="#f8fafc" font-size="10" font-weight="bold" pointer-events="none">FLIP</text><text class="pin-label" x="12" y="59">COMMON</text><circle cx="0" cy="55" r="7" fill="#1e293b" class="pin"></circle><text class="pin-label" x="12" y="119">GND</text><circle cx="0" cy="115" r="7" fill="#22c55e" class="pin"></circle><text class="pin-label" x="133" y="54" text-anchor="end">TRAV 1</text><circle cx="145" cy="50" r="7" fill="#eab308" class="pin"></circle><text class="pin-label" x="133" y="109" text-anchor="end">TRAV 2</text><circle cx="145" cy="105" r="7" fill="#eab308" class="pin"></circle></g><g transform="translate(591, 305)"><rect width="74" height="66" rx="8" class="comp-body"></rect><text x="10" y="20" class="comp-title">WIRE NUT</text><text x="58" y="19" fill="#64748b" font-size="12" font-weight="bold" cursor="pointer" data-interactive="true">✕</text><text class="pin-label" x="37" y="26" text-anchor="middle"></text><circle cx="37" cy="38" r="7" fill="#f59e0b" class="pin"></circle></g><g transform="translate(924, 101)"><rect width="140" height="145" rx="8" class="comp-body"></rect><text x="10" y="20" class="comp-title">LIGHT FIXTURE</text><text x="124" y="19" fill="#64748b" font-size="12" font-weight="bold" cursor="pointer" data-interactive="true">✕</text><circle cx="92" cy="82" r="26" fill="#fde047" stroke="#facc15" stroke-width="3" filter="url(#hot-glow)"></circle><text x="92" y="86" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="bold">ON</text><text class="pin-label" x="12" y="54">HOT</text><circle cx="0" cy="50" r="7" fill="#ff4d00" class="pin"></circle><text class="pin-label" x="12" y="89">NEUTRAL</text><circle cx="0" cy="85" r="7" fill="#f8fafc" class="pin"></circle><text class="pin-label" x="12" y="124">GROUND</text><circle cx="0" cy="120" r="7" fill="#22c55e" class="pin"></circle></g></g>
+  </svg>
+</div>
+
+<script>
+const svg = document.getElementById('svg');
+const layerWires = document.getElementById('layer-wires');
+const layerPreview = document.getElementById('layer-preview');
+const layerComps = document.getElementById('layer-comps');
+const statusText = document.getElementById('status-text');
+
+let components = [];
+let wires = [];
+let nextId = 1;
+
+let selectedPin = null;
+let mousePos = { x: 0, y: 0 };
+let draggingComp = null;
+let dragOffset = { x: 0, y: 0 };
+let pointerDownPin = null;
+
+const COLORS = {
+  hot: '#ff4d00',
+  hotDead: '#9a3412',
+  neutral: '#f1f5f9',
+  ground: '#22c55e',
+  traveler1: '#ef4444',
+  traveler2: '#eab308'
+};
+
+function getCompDef(type) {
+  if (type === 'breaker') {
+    return {
+      title: '120V BREAKER',
+      w: 130, h: 135,
+      pins: [
+        { id: 'hot', label: 'HOT (120V)', role: 'hot', x: 130, y: 45, color: '#ff4d00' },
+        { id: 'neutral', label: 'NEUTRAL', role: 'neutral', x: 130, y: 80, color: '#f8fafc' },
+        { id: 'ground', label: 'GROUND', role: 'ground', x: 130, y: 115, color: '#22c55e' }
+      ]
+    };
+  }
+  if (type === 'switch3') {
+    return {
+      title: '3-WAY SWITCH',
+      w: 145, h: 145,
+      pins: [
+        { id: 'common', label: 'COMMON', role: 'common', x: 0, y: 55, color: '#1e293b', stroke: '#ff4d00' },
+        { id: 'ground', label: 'GND', role: 'ground', x: 0, y: 115, color: '#22c55e' },
+        { id: 't1', label: 'TRAV 1', role: 'traveler', x: 145, y: 50, color: '#eab308' },
+        { id: 't2', label: 'TRAV 2', role: 'traveler', x: 145, y: 105, color: '#eab308' }
+      ]
+    };
+  }
+  if (type === 'switch4') {
+    return {
+      title: '4-WAY SWITCH',
+      w: 155, h: 145,
+      pins: [
+        { id: 'in1', label: 'IN 1', role: 'traveler', x: 0, y: 45, color: '#eab308' },
+        { id: 'in2', label: 'IN 2', role: 'traveler', x: 0, y: 90, color: '#eab308' },
+        { id: 'ground', label: 'GND', role: 'ground', x: 77, y: 145, color: '#22c55e' },
+        { id: 'out1', label: 'OUT 1', role: 'traveler', x: 155, y: 45, color: '#f97316' },
+        { id: 'out2', label: 'OUT 2', role: 'traveler', x: 155, y: 90, color: '#f97316' }
+      ]
+    };
+  }
+  if (type === 'light') {
+    return {
+      title: 'LIGHT FIXTURE',
+      w: 140, h: 145,
+      pins: [
+        { id: 'hot', label: 'HOT', role: 'hot', x: 0, y: 50, color: '#ff4d00' },
+        { id: 'neutral', label: 'NEUTRAL', role: 'neutral', x: 0, y: 85, color: '#f8fafc' },
+        { id: 'ground', label: 'GROUND', role: 'ground', x: 0, y: 120, color: '#22c55e' }
+      ]
+    };
+  }
+  if (type === 'wirenut') {
+    return {
+      title: 'WIRE NUT',
+      w: 74, h: 66,
+      pins: [
+        { id: 'p1', label: '', role: 'nut', x: 37, y: 38, color: '#f59e0b' }
+      ]
+    };
+  }
+}
+
+function addComponent(type, x, y) {
+  const offset = (components.length % 6) * 28;
+  const comp = {
+    id: nextId++,
+    type,
+    x: x !== undefined ? x : 80 + offset,
+    y: y !== undefined ? y : 80 + offset,
+    state: type === 'breaker' ? true : 0,
+    tripped: false
+  };
+  components.push(comp);
+  evaluateAndRender();
+  return comp;
+}
+
+function toggleComponent(id) {
+  const c = components.find(item => item.id === id);
+  if (!c) return;
+  if (c.type === 'breaker') {
+    c.tripped = false;
+    c.state = !c.state;
+  } else if (c.type === 'switch3' || c.type === 'switch4') {
+    c.state = c.state === 0 ? 1 : 0;
+  }
+  evaluateAndRender();
+}
+
+function deleteComponent(id) {
+  components = components.filter(c => c.id !== id);
+  wires = wires.filter(w => w.from.compId !== id && w.to.compId !== id);
+  if (selectedPin && selectedPin.compId === id) selectedPin = null;
+  evaluateAndRender();
+}
+
+function getPinCoords(compId, pinId) {
+  const comp = components.find(c => c.id === compId);
+  if (!comp) return null;
+  const def = getCompDef(comp.type);
+  const pin = def.pins.find(p => p.id === pinId);
+  if (!pin) return null;
+  return { x: comp.x + pin.x, y: comp.y + pin.y, pin, comp };
+}
+
+function inferWireType(pinObj) {
+  const chosen = document.getElementById('wire-color').value;
+  if (chosen !== 'auto') return chosen;
+  if (pinObj.role === 'ground') return 'ground';
+  if (pinObj.role === 'neutral') return 'neutral';
+  if (pinObj.role === 'traveler') return 'traveler1';
+  return 'hot';
+}
+
+function handlePinClick(compId, pinId) {
+  if (!selectedPin) {
+    selectedPin = { compId, pinId };
+    statusText.textContent = 'Terminal selected — click any destination terminal to connect (or press Esc to cancel).';
+    statusText.className = 'status-msg';
+    renderPreview();
+    evaluateAndRender();
+    return;
+  }
+
+  if (selectedPin.compId === compId && selectedPin.pinId === pinId) {
+    selectedPin = null;
+    renderPreview();
+    evaluateAndRender();
+    return;
+  }
+
+  const exists = wires.some(w =>
+    (w.from.compId === selectedPin.compId && w.from.pinId === selectedPin.pinId &&
+     w.to.compId === compId && w.to.pinId === pinId) ||
+    (w.to.compId === selectedPin.compId && w.to.pinId === selectedPin.pinId &&
+     w.from.compId === compId && w.from.pinId === pinId)
+  );
+
+  if (!exists) {
+    const startInfo = getPinCoords(selectedPin.compId, selectedPin.pinId);
+    wires.push({
+      id: nextId++,
+      from: { ...selectedPin },
+      to: { compId, pinId },
+      type: inferWireType(startInfo.pin)
+    });
+  }
+
+  selectedPin = null;
+  renderPreview();
+  evaluateAndRender();
+}
+
+function evaluateCircuit() {
+  const adj = {};
+  const addEdge = (a, b) => {
+    if (!adj[a]) adj[a] = [];
+    if (!adj[b]) adj[b] = [];
+    adj[a].push(b);
+    adj[b].push(a);
+  };
+
+  wires.forEach(w => {
+    addEdge(`${w.from.compId}:${w.from.pinId}`, `${w.to.compId}:${w.to.pinId}`);
+  });
+
+  components.forEach(c => {
+    if (c.type === 'switch3') {
+      if (c.state === 0) addEdge(`${c.id}:common`, `${c.id}:t1`);
+      else addEdge(`${c.id}:common`, `${c.id}:t2`);
+    } else if (c.type === 'switch4') {
+      if (c.state === 0) {
+        addEdge(`${c.id}:in1`, `${c.id}:out1`);
+        addEdge(`${c.id}:in2`, `${c.id}:out2`);
+      } else {
+        addEdge(`${c.id}:in1`, `${c.id}:out2`);
+        addEdge(`${c.id}:in2`, `${c.id}:out1`);
+      }
+    }
+  });
+
+  const bfs = (starts) => {
+    const visited = new Set(starts);
+    const queue = [...starts];
+    while (queue.length) {
+      const curr = queue.shift();
+      const neighbors = adj[curr] || [];
+      for (const nxt of neighbors) {
+        if (!visited.has(nxt)) {
+          visited.add(nxt);
+          queue.push(nxt);
+        }
+      }
+    }
+    return visited;
+  };
+
+  const hotStarts = [];
+  const neutralStarts = [];
+  const groundStarts = [];
+
+  components.forEach(c => {
+    if (c.type === 'breaker') {
+      if (c.state && !c.tripped) hotStarts.push(`${c.id}:hot`);
+      neutralStarts.push(`${c.id}:neutral`);
+      groundStarts.push(`${c.id}:ground`);
+    }
+  });
+
+  let energizedHot = bfs(hotStarts);
+  const connectedNeutral = bfs(neutralStarts);
+  const connectedGround = bfs(groundStarts);
+
+  let shortDetected = false;
+  for (const node of energizedHot) {
+    if (connectedNeutral.has(node) || connectedGround.has(node)) {
+      shortDetected = true;
+      break;
+    }
+  }
+
+  if (shortDetected) {
+    components.forEach(c => {
+      if (c.type === 'breaker' && c.state) {
+        c.state = false;
+        c.tripped = true;
+      }
+    });
+    energizedHot = new Set();
+    statusText.textContent = 'BREAKER TRIPPED! Dead short detected (Hot connected directly to Neutral or Ground).';
+    statusText.className = 'status-trip';
+  } else {
+    const anyTripped = components.some(c => c.type === 'breaker' && c.tripped);
+    if (!anyTripped) {
+      statusText.textContent = selectedPin
+        ? 'Click a destination terminal to complete the connection (Esc to cancel).'
+        : 'Ready: Click any terminal pin to connect wires, click switches/breaker to toggle, or click a wire to remove it.';
+      statusText.className = 'status-msg';
+    }
+  }
+
+  return { energizedHot, connectedNeutral, connectedGround };
+}
+
+function evaluateAndRender() {
+  const { energizedHot, connectedNeutral } = evaluateCircuit();
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  layerWires.innerHTML = '';
+  wires.forEach(w => {
+    const p1 = getPinCoords(w.from.compId, w.from.pinId);
+    const p2 = getPinCoords(w.to.compId, w.to.pinId);
+    if (!p1 || !p2) return;
+
+    const k1 = `${w.from.compId}:${w.from.pinId}`;
+    const k2 = `${w.to.compId}:${w.to.pinId}`;
+    const isLiveHot = energizedHot.has(k1) || energizedHot.has(k2);
+
+    const dx = Math.abs(p2.x - p1.x) * 0.45;
+    const d = `M ${p1.x} ${p1.y} C ${p1.x + (p2.x >= p1.x ? dx : -dx)} ${p1.y}, ${p2.x - (p2.x >= p1.x ? dx : -dx)} ${p2.y}, ${p2.x} ${p2.y}`;
+
+    let stroke = COLORS[w.type] || '#ff4d00';
+    let width = 4;
+    let filter = '';
+
+    if (isLiveHot) {
+      stroke = '#ff4d00';
+      width = 6.5;
+      filter = 'url(#hot-glow)';
+    } else if (w.type === 'hot') {
+      stroke = '#ea580c';
+      width = 5;
+    }
+
+    const outline = document.createElementNS(SVG_NS, 'path');
+    outline.setAttribute('d', d);
+    outline.setAttribute('fill', 'none');
+    outline.setAttribute('stroke', '#090d16');
+    outline.setAttribute('stroke-width', width + 3.5);
+    outline.setAttribute('stroke-linecap', 'round');
+    layerWires.appendChild(outline);
+
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', stroke);
+    path.setAttribute('stroke-width', width);
+    path.setAttribute('stroke-linecap', 'round');
+    if (filter) path.setAttribute('filter', filter);
+    layerWires.appendChild(path);
+
+    const hit = document.createElementNS(SVG_NS, 'path');
+    hit.setAttribute('d', d);
+    hit.setAttribute('class', 'wire-hit');
+    hit.addEventListener('click', (e) => {
+      e.stopPropagation();
+      wires = wires.filter(item => item.id !== w.id);
+      evaluateAndRender();
+    });
+    layerWires.appendChild(hit);
+  });
+
+  layerComps.innerHTML = '';
+  components.forEach(c => {
+    const def = getCompDef(c.type);
+    const g = document.createElementNS(SVG_NS, 'g');
+    g.setAttribute('transform', `translate(${c.x}, ${c.y})`);
+
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('width', def.w);
+    rect.setAttribute('height', def.h);
+    rect.setAttribute('rx', 8);
+    rect.setAttribute('class', 'comp-body');
+    rect.addEventListener('mousedown', (e) => {
+      if (e.target.classList.contains('pin') || e.target.dataset.interactive) return;
+      draggingComp = c;
+      dragOffset = { x: e.clientX - c.x, y: e.clientY - c.y };
+    });
+    g.appendChild(rect);
+
+    const title = document.createElementNS(SVG_NS, 'text');
+    title.setAttribute('x', 10);
+    title.setAttribute('y', 20);
+    title.setAttribute('class', 'comp-title');
+    title.textContent = def.title;
+    g.appendChild(title);
+
+    const del = document.createElementNS(SVG_NS, 'text');
+    del.setAttribute('x', def.w - 16);
+    del.setAttribute('y', 19);
+    del.setAttribute('fill', '#64748b');
+    del.setAttribute('font-size', '12');
+    del.setAttribute('font-weight', 'bold');
+    del.setAttribute('cursor', 'pointer');
+    del.dataset.interactive = 'true';
+    del.textContent = '✕';
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      deleteComponent(c.id);
+    });
+    g.appendChild(del);
+
+    if (c.type === 'breaker') {
+      const btn = document.createElementNS(SVG_NS, 'rect');
+      btn.setAttribute('x', 16);
+      btn.setAttribute('y', 45);
+      btn.setAttribute('width', 44);
+      btn.setAttribute('height', 64);
+      btn.setAttribute('rx', 6);
+      btn.setAttribute('fill', c.tripped ? '#dc2626' : (c.state ? '#16a34a' : '#334155'));
+      btn.setAttribute('cursor', 'pointer');
+      btn.dataset.interactive = 'true';
+      btn.addEventListener('click', () => toggleComponent(c.id));
+      g.appendChild(btn);
+
+      const lbl = document.createElementNS(SVG_NS, 'text');
+      lbl.setAttribute('x', 38);
+      lbl.setAttribute('y', 82);
+      lbl.setAttribute('text-anchor', 'middle');
+      lbl.setAttribute('fill', '#fff');
+      lbl.setAttribute('font-size', '11');
+      lbl.setAttribute('font-weight', 'bold');
+      lbl.setAttribute('pointer-events', 'none');
+      lbl.textContent = c.tripped ? 'TRIP' : (c.state ? 'ON' : 'OFF');
+      g.appendChild(lbl);
+    }
+
+    if (c.type === 'switch3') {
+      const blade = document.createElementNS(SVG_NS, 'line');
+      blade.setAttribute('x1', 12);
+      blade.setAttribute('y1', 55);
+      blade.setAttribute('x2', 133);
+      blade.setAttribute('y2', c.state === 0 ? 50 : 105);
+      blade.setAttribute('stroke', '#38bdf8');
+      blade.setAttribute('stroke-width', '3');
+      blade.setAttribute('stroke-dasharray', '4,3');
+      blade.setAttribute('pointer-events', 'none');
+      g.appendChild(blade);
+
+      const tog = document.createElementNS(SVG_NS, 'rect');
+      tog.setAttribute('x', 54);
+      tog.setAttribute('y', 62);
+      tog.setAttribute('width', 36);
+      tog.setAttribute('height', 36);
+      tog.setAttribute('rx', 6);
+      tog.setAttribute('fill', '#334155');
+      tog.setAttribute('stroke', '#38bdf8');
+      tog.setAttribute('cursor', 'pointer');
+      tog.dataset.interactive = 'true';
+      tog.addEventListener('click', () => toggleComponent(c.id));
+      g.appendChild(tog);
+
+      const tlbl = document.createElementNS(SVG_NS, 'text');
+      tlbl.setAttribute('x', 72);
+      tlbl.setAttribute('y', 84);
+      tlbl.setAttribute('text-anchor', 'middle');
+      tlbl.setAttribute('fill', '#f8fafc');
+      tlbl.setAttribute('font-size', '10');
+      tlbl.setAttribute('font-weight', 'bold');
+      tlbl.setAttribute('pointer-events', 'none');
+      tlbl.textContent = 'FLIP';
+      g.appendChild(tlbl);
+    }
+
+    if (c.type === 'switch4') {
+      const l1 = document.createElementNS(SVG_NS, 'line');
+      l1.setAttribute('x1', 12); l1.setAttribute('y1', 45);
+      l1.setAttribute('x2', 143); l1.setAttribute('y2', c.state === 0 ? 45 : 90);
+      l1.setAttribute('stroke', '#38bdf8'); l1.setAttribute('stroke-width', '2.5');
+      l1.setAttribute('stroke-dasharray', '4,3'); l1.setAttribute('pointer-events', 'none');
+      g.appendChild(l1);
+
+      const l2 = document.createElementNS(SVG_NS, 'line');
+      l2.setAttribute('x1', 12); l2.setAttribute('y1', 90);
+      l2.setAttribute('x2', 143); l2.setAttribute('y2', c.state === 0 ? 90 : 45);
+      l2.setAttribute('stroke', '#f97316'); l2.setAttribute('stroke-width', '2.5');
+      l2.setAttribute('stroke-dasharray', '4,3'); l2.setAttribute('pointer-events', 'none');
+      g.appendChild(l2);
+
+      const tog = document.createElementNS(SVG_NS, 'rect');
+      tog.setAttribute('x', 57);
+      tog.setAttribute('y', 50);
+      tog.setAttribute('width', 40);
+      tog.setAttribute('height', 36);
+      tog.setAttribute('rx', 6);
+      tog.setAttribute('fill', '#334155');
+      tog.setAttribute('stroke', '#38bdf8');
+      tog.setAttribute('cursor', 'pointer');
+      tog.dataset.interactive = 'true';
+      tog.addEventListener('click', () => toggleComponent(c.id));
+      g.appendChild(tog);
+
+      const tlbl = document.createElementNS(SVG_NS, 'text');
+      tlbl.setAttribute('x', 77);
+      tlbl.setAttribute('y', 72);
+      tlbl.setAttribute('text-anchor', 'middle');
+      tlbl.setAttribute('fill', '#f8fafc');
+      tlbl.setAttribute('font-size', '10');
+      tlbl.setAttribute('font-weight', 'bold');
+      tlbl.setAttribute('pointer-events', 'none');
+      tlbl.textContent = c.state === 0 ? '||' : 'X';
+      g.appendChild(tlbl);
+    }
+
+    if (c.type === 'light') {
+      const hasHot = energizedHot.has(`${c.id}:hot`);
+      const hasNeutral = connectedNeutral.has(`${c.id}:neutral`);
+      const isLit = hasHot && hasNeutral;
+
+      const bulb = document.createElementNS(SVG_NS, 'circle');
+      bulb.setAttribute('cx', 92);
+      bulb.setAttribute('cy', 82);
+      bulb.setAttribute('r', 26);
+      bulb.setAttribute('fill', isLit ? '#fde047' : '#334155');
+      bulb.setAttribute('stroke', isLit ? '#facc15' : '#64748b');
+      bulb.setAttribute('stroke-width', '3');
+      if (isLit) bulb.setAttribute('filter', 'url(#hot-glow)');
+      g.appendChild(bulb);
+
+      const blbl = document.createElementNS(SVG_NS, 'text');
+      blbl.setAttribute('x', 92);
+      blbl.setAttribute('y', 86);
+      blbl.setAttribute('text-anchor', 'middle');
+      blbl.setAttribute('fill', isLit ? '#0f172a' : '#94a3b8');
+      blbl.setAttribute('font-size', '11');
+      blbl.setAttribute('font-weight', 'bold');
+      blbl.textContent = isLit ? 'ON' : 'OFF';
+      g.appendChild(blbl);
+    }
+
+    def.pins.forEach(p => {
+      const plbl = document.createElementNS(SVG_NS, 'text');
+      plbl.setAttribute('class', 'pin-label');
+      if (p.x === 0) {
+        plbl.setAttribute('x', 12);
+        plbl.setAttribute('y', p.y + 4);
+      } else if (p.x === def.w) {
+        plbl.setAttribute('x', def.w - 12);
+        plbl.setAttribute('y', p.y + 4);
+        plbl.setAttribute('text-anchor', 'end');
+      } else {
+        plbl.setAttribute('x', p.x);
+        plbl.setAttribute('y', p.y - 12);
+        plbl.setAttribute('text-anchor', 'middle');
+      }
+      plbl.textContent = p.label;
+      g.appendChild(plbl);
+
+      const circle = document.createElementNS(SVG_NS, 'circle');
+      circle.setAttribute('cx', p.x);
+      circle.setAttribute('cy', p.y);
+      circle.setAttribute('r', 7);
+      circle.setAttribute('fill', p.color);
+      circle.setAttribute('class', 'pin');
+      if (selectedPin && selectedPin.compId === c.id && selectedPin.pinId === p.id) {
+        circle.classList.add('pin-selected');
+      }
+
+      circle.addEventListener('mouseenter', () => circle.setAttribute('r', 9));
+      circle.addEventListener('mouseleave', () => circle.setAttribute('r', 7));
+
+      circle.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        pointerDownPin = { compId: c.id, pinId: p.id };
+        handlePinClick(c.id, p.id);
+      });
+
+      circle.addEventListener('mouseup', (e) => {
+        e.stopPropagation();
+        if (pointerDownPin && (pointerDownPin.compId !== c.id || pointerDownPin.pinId !== p.id)) {
+          handlePinClick(c.id, p.id);
+        }
+        pointerDownPin = null;
+      });
+
+      g.appendChild(circle);
+    });
+
+    layerComps.appendChild(g);
+  });
+}
+
+function renderPreview() {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  layerPreview.innerHTML = '';
+  if (!selectedPin) return;
+  const start = getPinCoords(selectedPin.compId, selectedPin.pinId);
+  if (!start) return;
+
+  const line = document.createElementNS(SVG_NS, 'line');
+  line.setAttribute('x1', start.x);
+  line.setAttribute('y1', start.y);
+  line.setAttribute('x2', mousePos.x);
+  line.setAttribute('y2', mousePos.y);
+  line.setAttribute('stroke', '#38bdf8');
+  line.setAttribute('stroke-width', '3');
+  line.setAttribute('stroke-dasharray', '6,4');
+  line.setAttribute('pointer-events', 'none');
+  layerPreview.appendChild(line);
+}
+
+svg.addEventListener('mousemove', (e) => {
+  const rect = svg.getBoundingClientRect();
+  mousePos = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+
+  if (draggingComp) {
+    draggingComp.x = Math.max(10, e.clientX - dragOffset.x);
+    draggingComp.y = Math.max(10, e.clientY - dragOffset.y);
+    evaluateAndRender();
+  } else if (selectedPin) {
+    renderPreview();
+  }
+});
+
+window.addEventListener('mouseup', () => {
+  draggingComp = null;
+  pointerDownPin = null;
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && selectedPin) {
+    selectedPin = null;
+    renderPreview();
+    evaluateAndRender();
+  }
+});
+
+function clearAll() {
+  components = [];
+  wires = [];
+  selectedPin = null;
+  renderPreview();
+  evaluateAndRender();
+}
+
+function loadPreset() {
+  clearAll();
+  const brk = addComponent('breaker', 40, 120);
+  const sw1 = addComponent('switch3', 240, 60);
+  const sw4 = addComponent('switch4', 450, 60);
+  const sw2 = addComponent('switch3', 670, 60);
+  const lgt = addComponent('light', 880, 120);
+  const nutN = addComponent('wirenut', 490, 260);
+  const nutG = addComponent('wirenut', 490, 345);
+
+  wires.push(
+    { id: nextId++, from: { compId: brk.id, pinId: 'hot' }, to: { compId: sw1.id, pinId: 'common' }, type: 'hot' },
+    { id: nextId++, from: { compId: sw1.id, pinId: 't1' }, to: { compId: sw4.id, pinId: 'in1' }, type: 'traveler1' },
+    { id: nextId++, from: { compId: sw1.id, pinId: 't2' }, to: { compId: sw4.id, pinId: 'in2' }, type: 'traveler2' },
+    { id: nextId++, from: { compId: sw4.id, pinId: 'out1' }, to: { compId: sw2.id, pinId: 't1' }, type: 'traveler1' },
+    { id: nextId++, from: { compId: sw4.id, pinId: 'out2' }, to: { compId: sw2.id, pinId: 't2' }, type: 'traveler2' },
+    { id: nextId++, from: { compId: sw2.id, pinId: 'common' }, to: { compId: lgt.id, pinId: 'hot' }, type: 'hot' },
+    { id: nextId++, from: { compId: brk.id, pinId: 'neutral' }, to: { compId: nutN.id, pinId: 'p1' }, type: 'neutral' },
+    { id: nextId++, from: { compId: nutN.id, pinId: 'p1' }, to: { compId: lgt.id, pinId: 'neutral' }, type: 'neutral' },
+    { id: nextId++, from: { compId: brk.id, pinId: 'ground' }, to: { compId: nutG.id, pinId: 'p1' }, type: 'ground' },
+    { id: nextId++, from: { compId: nutG.id, pinId: 'p1' }, to: { compId: sw1.id, pinId: 'ground' }, type: 'ground' },
+    { id: nextId++, from: { compId: nutG.id, pinId: 'p1' }, to: { compId: sw4.id, pinId: 'ground' }, type: 'ground' },
+    { id: nextId++, from: { compId: nutG.id, pinId: 'p1' }, to: { compId: sw2.id, pinId: 'ground' }, type: 'ground' },
+    { id: nextId++, from: { compId: nutG.id, pinId: 'p1' }, to: { compId: lgt.id, pinId: 'ground' }, type: 'ground' }
+  );
+
+  evaluateAndRender();
+}
+</script>
+
+
+</body></html>
