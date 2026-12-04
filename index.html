@@ -142,7 +142,7 @@
   <div class="toolbar">
     <button class="primary" onclick="loadPreset()">Load 3-Way + 4-Way Example</button>
     <button class="danger" onclick="clearAll()">Clear Canvas</button>
-       <button onclick="zoomCanvas(1.2)">Zoom +</button>
+      <button onclick="zoomCanvas(1.2)">Zoom +</button>
     <button onclick="zoomCanvas(0.8)">Zoom −</button>
     <button onclick="resetView()">Reset View</button>
 
@@ -161,6 +161,7 @@
 
 <div id="canvas-wrap">
   <svg id="svg">
+  
     <defs>
       <filter id="hot-glow" x="-30%" y="-30%" width="160%" height="160%">
         <feGaussianBlur stdDeviation="3.5" result="blur"></feGaussianBlur>
@@ -745,25 +746,167 @@ function renderPreview() {
   line.setAttribute('pointer-events', 'none');
   layerPreview.appendChild(line);
 }
+let viewScale = 1;
+let viewPan = { x: 0, y: 0 };
+let isPanning = false;
+let panStart = { x: 0, y: 0 };
+let pinchStartDist = null;
+let pinchStartScale = 1;
+let touchStartPos = null;
+
+function applyViewportTransform() {
+  const vp = document.getElementById('viewport');
+  if (vp) {
+    vp.setAttribute('transform', `translate(${viewPan.x}, ${viewPan.y}) scale(${viewScale})`);
+  }
+  const wrap = document.getElementById('canvas-wrap');
+  if (wrap) {
+    const gridSize = 24 * viewScale;
+    wrap.style.backgroundSize = `${gridSize}px ${gridSize}px`;
+    wrap.style.backgroundPosition = `${viewPan.x}px ${viewPan.y}px`;
+  }
+}
+
+function zoomCanvas(factor) {
+  const rect = svg.getBoundingClientRect();
+  const cx = rect.width / 2;
+  const cy = rect.height / 2;
+  const newScale = Math.max(0.35, Math.min(2.5, viewScale * factor));
+  viewPan.x = cx - (cx - viewPan.x) * (newScale / viewScale);
+  viewPan.y = cy - (cy - viewPan.y) * (newScale / viewScale);
+  viewScale = newScale;
+  applyViewportTransform();
+}
+
+function resetView() {
+  viewScale = 1;
+  viewPan = { x: 0, y: 0 };
+  applyViewportTransform();
+}
+
+function clientToWorld(clientX, clientY) {
+  const rect = svg.getBoundingClientRect();
+  return {
+    x: (clientX - rect.left - viewPan.x) / viewScale,
+    y: (clientY - rect.top - viewPan.y) / viewScale
+  };
+}
+
+function updateWiresOnly() {
+  const { energizedHot } = evaluateCircuit();
+  const SVG_NS = 'http://w3.org';
+  layerWires.innerHTML = '';
+  wires.forEach(w => {
+    const p1 = getPinCoords(w.from.compId, w.from.pinId);
+    const p2 = getPinCoords(w.to.compId, w.to.pinId);
+    if (!p1 || !p2) return;
+
+    const k1 = `${w.from.compId}:${w.from.pinId}`;
+    const k2 = `${w.to.compId}:${w.to.pinId}`;
+    const isLiveHot = energizedHot.has(k1) || energizedHot.has(k2);
+
+    const dx = Math.abs(p2.x - p1.x) * 0.45;
+    const d = `M ${p1.x} ${p1.y} C ${p1.x + (p2.x >= p1.x ? dx : -dx)} ${p1.y}, ${p2.x - (p2.x >= p1.x ? dx : -dx)} ${p2.y}, ${p2.x} ${p2.y}`;
+
+    let stroke = COLORS[w.type] || '#ff4d00';
+    let width = 4;
+    let filter = '';
+
+    if (isLiveHot) {
+      stroke = '#ff4d00';
+      width = 6.5;
+      filter = 'url(#hot-glow)';
+    } else if (w.type === 'hot') {
+      stroke = '#ea580c';
+      width = 5;
+    }
+
+    const outline = document.createElementNS(SVG_NS, 'path');
+    outline.setAttribute('d', d);
+    outline.setAttribute('fill', 'none');
+    outline.setAttribute('stroke', '#090d16');
+    outline.setAttribute('stroke-width', width + 3.5);
+    outline.setAttribute('stroke-linecap', 'round');
+    layerWires.appendChild(outline);
+
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', stroke);
+    path.setAttribute('stroke-width', width);
+    path.setAttribute('stroke-linecap', 'round');
+    if (filter) path.setAttribute('filter', filter);
+    layerWires.appendChild(path);
+
+    const hit = document.createElementNS(SVG_NS, 'path');
+    hit.setAttribute('d', d);
+    hit.setAttribute('class', 'wire-hit');
+    hit.addEventListener('click', (e) => {
+      e.stopPropagation();
+      wires = wires.filter(item => item.id !== w.id);
+      evaluateAndRender();
+    });
+    layerWires.appendChild(hit);
+  });
+}
+
+svg.addEventListener('mousedown', (e) => {
+  if (e.target === svg || e.target.id === 'viewport') {
+    isPanning = true;
+    panStart = { x: e.clientX - viewPan.x, y: e.clientY - viewPan.y };
+  }
+});
+
+svg.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.1 : 0.9;
+  const rect = svg.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const newScale = Math.max(0.35, Math.min(2.5, viewScale * factor));
+  viewPan.x = mx - (mx - viewPan.x) * (newScale / viewScale);
+  viewPan.y = my - (my - viewPan.y) * (newScale / viewScale);
+  viewScale = newScale;
+  applyViewportTransform();
+}, { passive: false });
 
 svg.addEventListener('mousemove', (e) => {
-  const rect = svg.getBoundingClientRect();
-  mousePos = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  const world = clientToWorld(e.clientX, e.clientY);
+  mousePos = world;
 
   if (draggingComp) {
-    draggingComp.x = Math.max(10, e.clientX - dragOffset.x);
-    draggingComp.y = Math.max(10, e.clientY - dragOffset.y);
-    evaluateAndRender();
+    if (!draggingComp._worldOffset) {
+      draggingComp._worldOffset = {
+        x: world.x - draggingComp.x,
+        y: world.y - draggingComp.y
+      };
+    }
+    draggingComp.x = Math.max(0, world.x - draggingComp._worldOffset.x);
+    draggingComp.y = Math.max(0, world.y - draggingComp._worldOffset.y);
+
+    const idx = components.indexOf(draggingComp);
+    if (idx !== -1 && layerComps.children[idx]) {
+      layerComps.children[idx].setAttribute('transform', `translate(${draggingComp.x}, ${draggingComp.y})`);
+    }
+    updateWiresOnly();
+  } else if (isPanning) {
+    viewPan.x = e.clientX - panStart.x;
+    viewPan.y = e.clientY - panStart.y;
+    applyViewportTransform();
   } else if (selectedPin) {
     renderPreview();
   }
 });
 
 window.addEventListener('mouseup', () => {
-  draggingComp = null;
+  if (draggingComp) {
+    delete draggingComp._worldOffset;
+    draggingComp = null;
+    evaluateAndRender();
+  }
+  isPanning = false;
   pointerDownPin = null;
 });
-
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && selectedPin) {
     selectedPin = null;
@@ -806,58 +949,82 @@ function loadPreset() {
     { id: nextId++, from: { compId: nutG.id, pinId: 'p1' }, to: { compId: lgt.id, pinId: 'ground' }, type: 'ground' }
   );
 
+  if (window.innerWidth < 768) {
+    viewScale = Math.max(0.4, (window.innerWidth - 20) / 1060);
+    viewPan = { x: 10, y: 20 };
+    applyViewportTransform();
+  }
   evaluateAndRender();
 }
- 
-    let touchStartPos = null;
 
-function firePointerAndMouse(target, typeMouse, typePointer, touch) {
-  const opts = {
+svg.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  if (e.touches.length === 2) {
+    draggingComp = null;
+    isPanning = false;
+    pinchStartDist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    pinchStartScale = viewScale;
+    return;
+  }
+  if (e.touches.length !== 1) return;
+  const touch = e.touches[0];
+  touchStartPos = { x: touch.clientX, y: touch.clientY };
+  const target = document.elementFromPoint(touch.clientX, touch.clientY) || touch.target;
+  target.dispatchEvent(new MouseEvent('mousedown', {
     bubbles: true,
     cancelable: true,
     view: window,
     clientX: touch.clientX,
-    clientY: touch.clientY,
-    screenX: touch.screenX,
-    screenY: touch.screenY,
-    button: 0,
-    buttons: typeMouse === 'mouseup' ? 0 : 1
-  };
-  target.dispatchEvent(new MouseEvent(typeMouse, opts));
-  if (window.PointerEvent) {
-    target.dispatchEvent(new PointerEvent(typePointer, {
-      ...opts,
-      pointerId: 1,
-      pointerType: 'touch',
-      isPrimary: true
-    }));
-  }
-}
-
-svg.addEventListener('touchstart', (e) => {
-  if (e.touches.length !== 1) return;
-  e.preventDefault();
-  const touch = e.touches[0];
-  touchStartPos = { x: touch.clientX, y: touch.clientY };
-  const target = document.elementFromPoint(touch.clientX, touch.clientY) || touch.target;
-  firePointerAndMouse(target, 'mousedown', 'pointerdown', touch);
+    clientY: touch.clientY
+  }));
 }, { passive: false });
 
 window.addEventListener('touchmove', (e) => {
+  if (e.touches.length === 2 && pinchStartDist) {
+    e.preventDefault();
+    const dist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    const rect = svg.getBoundingClientRect();
+    const cx = midX - rect.left;
+    const cy = midY - rect.top;
+    const newScale = Math.max(0.35, Math.min(2.5, pinchStartScale * (dist / pinchStartDist)));
+    viewPan.x = cx - (cx - viewPan.x) * (newScale / viewScale);
+    viewPan.y = cy - (cy - viewPan.y) * (newScale / viewScale);
+    viewScale = newScale;
+    applyViewportTransform();
+    return;
+  }
   if (e.touches.length !== 1 || !touchStartPos) return;
   e.preventDefault();
   const touch = e.touches[0];
-  const target = document.elementFromPoint(touch.clientX, touch.clientY) || window;
-  firePointerAndMouse(target, 'mousemove', 'pointermove', touch);
-  firePointerAndMouse(window, 'mousemove', 'pointermove', touch);
+  window.dispatchEvent(new MouseEvent('mousemove', {
+    bubbles: true,
+    cancelable: true,
+    view: window,
+    clientX: touch.clientX,
+    clientY: touch.clientY
+  }));
 }, { passive: false });
 
 window.addEventListener('touchend', (e) => {
+  pinchStartDist = null;
   const touch = e.changedTouches[0];
   if (!touch || !touchStartPos) return;
   const target = document.elementFromPoint(touch.clientX, touch.clientY) || window;
-  firePointerAndMouse(target, 'mouseup', 'pointerup', touch);
-  firePointerAndMouse(window, 'mouseup', 'pointerup', touch);
+  target.dispatchEvent(new MouseEvent('mouseup', {
+    bubbles: true,
+    cancelable: true,
+    view: window,
+    clientX: touch.clientX,
+    clientY: touch.clientY
+  }));
 
   const dist = Math.hypot(touch.clientX - touchStartPos.x, touch.clientY - touchStartPos.y);
   if (dist < 10 && target.dispatchEvent) {
@@ -872,8 +1039,7 @@ window.addEventListener('touchend', (e) => {
   touchStartPos = null;
 });
 
-
+loadPreset();
 </script>
-
 
 </body></html>
