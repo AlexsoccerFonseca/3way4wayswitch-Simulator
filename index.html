@@ -798,54 +798,68 @@ function loadPreset() {
 
   evaluateAndRender();
 }
- let touchStartPos = null;
+ 
+    let touchStartPos = null;
+
+function firePointerAndMouse(target, typeMouse, typePointer, touch) {
+  const opts = {
+    bubbles: true,
+    cancelable: true,
+    view: window,
+    clientX: touch.clientX,
+    clientY: touch.clientY,
+    screenX: touch.screenX,
+    screenY: touch.screenY,
+    button: 0,
+    buttons: typeMouse === 'mouseup' ? 0 : 1
+  };
+  target.dispatchEvent(new MouseEvent(typeMouse, opts));
+  if (window.PointerEvent) {
+    target.dispatchEvent(new PointerEvent(typePointer, {
+      ...opts,
+      pointerId: 1,
+      pointerType: 'touch',
+      isPrimary: true
+    }));
+  }
+}
 
 svg.addEventListener('touchstart', (e) => {
   if (e.touches.length !== 1) return;
+  e.preventDefault();
   const touch = e.touches[0];
   touchStartPos = { x: touch.clientX, y: touch.clientY };
-  touch.target.dispatchEvent(new MouseEvent('mousedown', {
-    bubbles: true,
-    cancelable: true,
-    clientX: touch.clientX,
-    clientY: touch.clientY
-  }));
+  const target = document.elementFromPoint(touch.clientX, touch.clientY) || touch.target;
+  firePointerAndMouse(target, 'mousedown', 'pointerdown', touch);
 }, { passive: false });
 
 window.addEventListener('touchmove', (e) => {
-  if (e.touches.length !== 1) return;
+  if (e.touches.length !== 1 || !touchStartPos) return;
   e.preventDefault();
   const touch = e.touches[0];
-  window.dispatchEvent(new MouseEvent('mousemove', {
-    bubbles: true,
-    cancelable: true,
-    clientX: touch.clientX,
-    clientY: touch.clientY
-  }));
+  const target = document.elementFromPoint(touch.clientX, touch.clientY) || window;
+  firePointerAndMouse(target, 'mousemove', 'pointermove', touch);
+  firePointerAndMouse(window, 'mousemove', 'pointermove', touch);
 }, { passive: false });
 
 window.addEventListener('touchend', (e) => {
   const touch = e.changedTouches[0];
-  if (!touch) return;
+  if (!touch || !touchStartPos) return;
   const target = document.elementFromPoint(touch.clientX, touch.clientY) || window;
-  target.dispatchEvent(new MouseEvent('mouseup', {
-    bubbles: true,
-    cancelable: true,
-    clientX: touch.clientX,
-    clientY: touch.clientY
-  }));
-  if (touchStartPos) {
-    const dist = Math.hypot(touch.clientX - touchStartPos.x, touch.clientY - touchStartPos.y);
-    if (dist < 10 && target.dispatchEvent) {
-      target.dispatchEvent(new MouseEvent('click', {
-        bubbles: true,
-        cancelable: true,
-        clientX: touch.clientX,
-        clientY: touch.clientY
-      }));
-    }
-    touchStartPos = null;
+  firePointerAndMouse(target, 'mouseup', 'pointerup', touch);
+  firePointerAndMouse(window, 'mouseup', 'pointerup', touch);
+
+  const dist = Math.hypot(touch.clientX - touchStartPos.x, touch.clientY - touchStartPos.y);
+  if (dist < 10 && target.dispatchEvent) {
+    target.dispatchEvent(new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      clientX: touch.clientX,
+      clientY: touch.clientY
+    }));
   }
+  touchStartPos = null;
 });
 
 
