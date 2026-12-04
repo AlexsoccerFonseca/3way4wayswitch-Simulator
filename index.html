@@ -867,9 +867,10 @@ svg.addEventListener('wheel', (e) => {
   applyViewportTransform();
 }, { passive: false });
 
-svg.addEventListener('mousemove', (e) => {
+window.addEventListener('mousemove', (e) => {
   const world = clientToWorld(e.clientX, e.clientY);
   mousePos = world;
+
 
   if (draggingComp) {
     if (!draggingComp._worldOffset) {
